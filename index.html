@@ -1,0 +1,116 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>猪场活仔计算器</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/lucide@0.451.0/dist/umd/lucide.min.js"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:system-ui,sans-serif;background:#f8fafc;color:#1e293b;min-height:100vh;padding:20px}
+.container{max-width:1200px;margin:0 auto}
+header{text-align:center;margin-bottom:30px}
+header h1{font-size:2rem;color:#1e40af;margin-bottom:8px;display:flex;align-items:center;justify-content:center;gap:12px}
+.tip-box{background:#f1f5f9;border-left:4px solid #22c55e;border-radius:8px;padding:16px;margin-bottom:30px}
+.tip-box p{color:#64748b;font-size:0.9rem;font-style:italic}
+.card{background:white;border-radius:16px;box-shadow:0 10px 15px -3px rgba(0,0,0,0.1);overflow:hidden;margin-bottom:30px}
+.card-header{background:linear-gradient(135deg,#1e40af,#1e3a8a);color:white;padding:20px;display:flex;justify-content:space-between;align-items:center}
+.card-header h2{display:flex;align-items:center;gap:8px}
+.btn-reset{background:rgba(255,255,255,0.2);border:1px solid rgba(255,255,255,0.3);color:white;padding:8px 20px;border-radius:8px;cursor:pointer;display:flex;align-items:center;gap:6px}
+.btn-reset:hover{background:rgba(255,255,255,0.3)}
+table{width:100%;border-collapse:collapse}
+th,td{padding:12px;text-align:center;border-bottom:1px solid #e2e8f0}
+th{background:#f8fafc;color:#64748b;font-size:0.875rem;text-transform:uppercase}
+tbody tr:last-child{background:linear-gradient(135deg,#fef3c7,#fde68a);font-weight:600}
+.parity-cell{font-weight:700;color:#1e40af}
+.input-cell input{width:100%;max-width:120px;padding:8px;border:2px solid #e2e8f0;border-radius:8px;text-align:center;font-size:1rem;background:#fefce8}
+.input-cell input:focus{outline:none;border-color:#22c55e;background:white}
+.result-cell{font-weight:600;color:#16a34a}
+.summary-section{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:20px;margin-bottom:30px}
+.summary-card{background:white;border-radius:12px;padding:20px;text-align:center;border-left:4px solid #22c55e}
+.summary-card .label{color:#64748b;font-size:0.875rem;text-transform:uppercase}
+.summary-card .value{font-size:1.8rem;font-weight:700;color:#16a34a}
+.summary-card:nth-child(2){border-left-color:#1e40af}.summary-card:nth-child(2) .value{color:#1e40af}
+.summary-card:nth-child(3){border-left-color:#f59e0b}.summary-card:nth-child(3) .value{color:#f59e0b}
+.charts-section{display:grid;grid-template-columns:repeat(2,1fr);gap:20px}
+.chart-card{background:white;border-radius:16px;padding:20px}
+.chart-card h3{margin-bottom:16px;display:flex;align-items:center;gap:8px}
+.chart-container{height:250px}
+@media(max-width:900px){.charts-section{grid-template-columns:1fr}}
+@media(max-width:640px){header h1{font-size:1.5rem;flex-direction:column}th,td{padding:8px}.input-cell input{max-width:80px}.summary-card .value{font-size:1.4rem}.chart-container{height:200px}}
+</style>
+</head>
+<body>
+<div class="container">
+<header><h1><i data-lucide="calculator"></i>猪场活仔计算器</h1><p>专业的猪场生产数据统计工具</p></header>
+<div class="tip-box"><p>各胎次的窝均活仔是上月的胎次产活仔数值，正常运营场用本场上月值；新投产场没有历史数据，可参照同种源猪场胎次数据</p></div>
+<div class="card"><div class="card-header"><h2><i data-lucide="table"></i>胎次数据录入与计算</h2><button class="btn-reset" id="resetBtn"><i data-lucide="rotate-ccw"></i>重置数据</button></div><div class="table-container"><table><thead><tr><th>胎次</th><th>分娩窝数(填写)</th><th>存栏占比(%)</th><th>窝均活仔(填写)</th><th>产仔占比(%)</th></tr></thead><tbody id="tableBody"></tbody></table></div></div>
+<div class="summary-section"><div class="summary-card"><div class="label">总分娩窝数</div><div class="value" id="totalLitters">0</div></div><div class="summary-card"><div class="label">平均活仔合计</div><div class="value" id="averageAliveTotal">0.00</div></div><div class="summary-card"><div class="label">总产活仔数</div><div class="value" id="totalAlive">0</div></div></div>
+<div class="charts-section"><div class="chart-card"><h3><i data-lucide="pie-chart"></i>存栏占比分布</h3><div class="chart-container"><canvas id="stockChart"></canvas></div></div><div class="chart-card"><h3><i data-lucide="bar-chart-2"></i>产仔占比分布</h3><div class="chart-container"><canvas id="farrowingChart"></canvas></div></div></div>
+</div>
+<script>
+const MAX_PARITY=6;
+const chartColors=['#22c55e','#1e40af','#f59e0b','#ef4444','#8b5cf6','#06b6d4'];
+let stockChart=null,farrowingChart=null;
+const parityData=Array.from({length:MAX_PARITY},(_,i)=>({parity:i+1,litterCount:'',averageAlive:'',stockPercentage:0,farrowingPercentage:0}));
+function initTable(){
+    const body=document.getElementById('tableBody');
+    let html='';
+    parityData.forEach((d,i)=>{
+        html+='<tr><td class="parity-cell">'+d.parity+'胎</td><td class="input-cell"><input type="number" min="0" step="1" placeholder="0" data-index="'+i+'" data-field="litterCount" value="'+d.litterCount+'" oninput="handleInput('+i+',\'litterCount\',this.value)"></td><td class="result-cell" id="stock-'+i+'">0%</td><td class="input-cell"><input type="number" min="0" step="0.01" placeholder="0.00" data-index="'+i+'" data-field="averageAlive" value="'+d.averageAlive+'" oninput="handleInput('+i+',\'averageAlive\',this.value)"></td><td class="result-cell" id="farrowing-'+i+'">0%</td></tr>';
+    });
+    html+='<tr><td class="parity-cell">合计</td><td class="result-cell" id="totalLitterCell">0</td><td class="result-cell">100%</td><td class="result-cell" id="totalAverageCell">0.00</td><td class="result-cell">100%</td></tr>';
+    body.innerHTML=html;
+}
+function handleInput(index,field,value){
+    const num=parseFloat(value);
+    if(value==='') parityData[index][field]='';
+    else if(!isNaN(num)&&num>=0) parityData[index][field]=num;
+    calculate();
+}
+function calculate(){
+    let totalLitters=0;
+    parityData.forEach(d=>{if(typeof d.litterCount==='number') totalLitters+=d.litterCount;});
+    if(totalLitters>0) parityData.forEach(d=>{d.stockPercentage=typeof d.litterCount==='number'?(d.litterCount/totalLitters)*100:0;});
+    else parityData.forEach(d=>{d.stockPercentage=0;});
+    let denominator=0;
+    parityData.forEach(d=>{if(typeof d.averageAlive==='number') denominator+=d.stockPercentage*d.averageAlive;});
+    if(denominator>0) parityData.forEach(d=>{d.farrowingPercentage=typeof d.averageAlive==='number'?(d.averageAlive*d.stockPercentage/denominator)*100:0;});
+    else parityData.forEach(d=>{d.farrowingPercentage=0;});
+    let avgAlive=0,totalAlive=0;
+    if(totalLitters>0){
+        parityData.forEach(d=>{if(typeof d.averageAlive==='number'&&typeof d.litterCount==='number') totalAlive+=d.averageAlive*d.litterCount;});
+        avgAlive=totalAlive/totalLitters;
+    }
+    updateUI(totalLitters,avgAlive,totalAlive);
+    updateCharts();
+}
+function updateUI(totalLitters,avgAlive,totalAlive){
+    parityData.forEach((d,i)=>{
+        document.getElementById('stock-'+i).textContent=d.stockPercentage.toFixed(1)+'%';
+        document.getElementById('farrowing-'+i).textContent=d.farrowingPercentage.toFixed(1)+'%';
+    });
+    document.getElementById('totalLitterCell').textContent=totalLitters;
+    document.getElementById('totalAverageCell').textContent=avgAlive.toFixed(2);
+    document.getElementById('totalLitters').textContent=totalLitters+' 窝';
+    document.getElementById('averageAliveTotal').textContent=avgAlive.toFixed(2)+' 头';
+    document.getElementById('totalAlive').textContent=Math.round(totalAlive)+' 头';
+}
+function updateCharts(){
+    const labels=parityData.map(d=>d.parity+'胎');
+    const stockData=parityData.map(d=>d.stockPercentage);
+    const farrowingData=parityData.map(d=>d.farrowingPercentage);
+    if(stockChart) stockChart.destroy();
+    if(farrowingChart) farrowingChart.destroy();
+    stockChart=new Chart(document.getElementById('stockChart'),{type:'pie',data:{labels,datasets:[{data:stockData,backgroundColor:chartColors,borderColor:'#fff',borderWidth:3}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'bottom'},tooltip:{callbacks:{label:c=>c.label+': '+c.parsed.toFixed(1)+'%'}}}}});
+    farrowingChart=new Chart(document.getElementById('farrowingChart'),{type:'bar',data:{labels,datasets:[{data:farrowingData,backgroundColor:chartColors,borderRadius:8}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{y:{beginAtZero:true,max:100,ticks:{callback:v=>v+'%'}}}}});
+}
+function resetData(){
+    parityData.forEach(d=>{d.litterCount='';d.averageAlive='';d.stockPercentage=0;d.farrowingPercentage=0;});
+    initTable();updateUI(0,0,0);updateCharts();
+}
+document.addEventListener('DOMContentLoaded',()=>{lucide.createIcons();initTable();updateCharts();document.getElementById('resetBtn').addEventListener('click',resetData);});
+</script>
+</body>
+</html>
